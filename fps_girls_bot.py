@@ -880,6 +880,12 @@ def add_draft(title, body, photos=(), **extra):
     """extra: format="article", source_url, tags — для новостей-статей."""
     with _drafts_lock:
         drafts = load_drafts()
+        stats_key = extra.get("liquipedia_stats")
+        if stats_key:
+            for draft in drafts:
+                if (draft.get("liquipedia_stats") == stats_key and not draft.get("deleted")
+                        and not draft.get("published") and not draft.get("publishing")):
+                    return draft["id"]
         did = max([d["id"] for d in drafts], default=0) + 1
         rec = {
             "id": did,
@@ -896,7 +902,8 @@ def add_draft(title, body, photos=(), **extra):
             protected = (vk_plan.active_draft_ids(bot) | threads_plan.active_draft_ids(bot)
                          | network_plan.active_draft_ids(bot) | manual_publication_plan.active_draft_ids(bot))
         scheduled = [d for d in drafts[:-50] if d["id"] in protected or
-                     (not d.get("deleted") and not d.get("published") and (d.get("scheduled_at") or d.get("publishing")))]
+                     (not d.get("deleted") and not d.get("published") and
+                      (d.get("scheduled_at") or d.get("publishing") or d.get("liquipedia_stats")))]
         _save_json(DRAFTS_PATH, scheduled + drafts[-50:])
     # СТРОГО вне _drafts_lock: внутри мы взяли бы ещё и _seen_lock, а вложенные
     # локи — прямой путь к взаимной блокировке. Здесь же единая точка для ВСЕХ
@@ -6547,7 +6554,7 @@ def tg_set_my_commands():
         {"command": "news", "description": "🤖 Авто-новости — выбрать игры и рубрику"},
         {"command": "newslink", "description": "🔗 Новость по ссылке — создать черновик"},
         {"command": "redditdigest", "description": "🟠 Дайджест недели для Reddit"},
-        {"command": "liquistats", "description": "Таблицы мест, призовые и история выступлений Liquipedia"},
+        {"command": "liquistats", "description": "Турнирная статистика Liquipedia и черновики"},
         {"command": "liquiwatch", "description": "Мониторинг изменений страниц Liquipedia"},
         {"command": "liqui", "description": "Справка Liquipedia по ссылке: команда, профиль, турнир"},
         {"command": "drafts", "description": "📝 Черновики: список и статус"},

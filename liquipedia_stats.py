@@ -1,10 +1,21 @@
 """Statistics explicitly present in public API-rendered tables, not derived scores."""
 from datetime import datetime, timezone, timedelta
+import hashlib
+import json
 import math
 import re
 
+import liquipedia_db as lpdb
 import liquipedia_source as lp
 
+
+TOURNAMENTS = {
+    'cs2': ('CS2', 'https://liquipedia.net/counterstrike/CyberClash/Women'),
+    'valorant': ('VALORANT', 'https://liquipedia.net/valorant/VCT/2026/Game_Changers_Championship'),
+    'r6': ('Rainbow Six · архив 2025', 'https://liquipedia.net/rainbowsix/Circuito_Feminino/2025'),
+    'apex': ('Apex Legends', 'https://liquipedia.net/apexlegends/Lulu%27s_Throwdown_3.0'),
+}
+LICENSE = 'CC BY-SA 3.0 — https://creativecommons.org/licenses/by-sa/3.0/'
 
 def money(value):
     return (value if isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -50,6 +61,8 @@ def amount(value):
 
 
 def render(record, at, stale=False):
+    if record.get('statisticsSource') == 'liquipedia-db':
+        return render_tournament(record, at, stale)
     moment = datetime.fromtimestamp(at, timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M МСК')
     lines = ['Liquipedia — статистика доступной страницы', record.get('name') or record['pageTitle'],
              'Получено: ' + moment]
@@ -87,17 +100,98 @@ def render(record, at, stale=False):
     return '\n'.join(lines)
 
 
+def render_tournament(record, at, stale=False, draft=False):
+    lines = [record['name']]
+    start, end = record.get('startDate'), record.get('endDate')
+    if start or end:
+        dates = ' — '.join(filter(None, (start, end))) if start != end else start
+        lines.append(f"{lp.WIKIS[record['wiki']]} · {dates}")
+    table = record.get('standings') or []
+    final = record.get('finalSeries')
+    if final:
+        lines.extend(['', f"Финал: {final['winner']} {final['score'][0]}:{final['score'][1]} {final['runner']}."])
+    lobby = record.get('apexLobby')
+    if lobby:
+        lines.extend(['', f"Финальное лобби: {lobby['teams']} команд, сыграно игр — {lobby['games']}."])
+    pool = record.get('prizePoolUsd')
+    if pool:
+        lines.append('Призовой фонд: ' + amount(pool))
+    if table:
+        if draft:
+            top = [row for row in table if int(row['place'].split('-')[0]) <= 5]
+        else:
+            top = table[:16]
+        lines += ['', 'Итоговые места (выдержка):' if len(table) > len(top) else 'Итоговые места:']
+        for row in top:
+            payout = ' — ' + amount(row['usdPrize']) if row['usdPrize'] else ''
+            lines.append(f"{row['place']}. {row['participant']}{payout}")
+        expected = record.get('expectedTeams')
+        if not draft or record.get('standingsCoverage') != 'complete':
+            coverage = str(len(table)) + (f' из {expected}' if expected else '')
+            lines.append(f'Позиций в ответе API: {coverage}.')
+    elif not draft:
+        lines += ['', 'В этом ответе нет итоговой таблицы мест.']
+    at_text = datetime.fromtimestamp(at, timezone(timedelta(hours=3))).strftime('%d.%m.%Y')
+    if not draft or stale:
+        lines += ['', ('Сохранённые данные на ' if stale else 'Данные получены ') + at_text + '.']
+    lines += ['', 'Источник данных: Liquipedia и её участники — ' + record['pageUrl'], LICENSE]
+    return '\n'.join(lines)
+
+
+def get(bot, value, refresh=False, legacy=False):
+    official = lpdb.source(bot) if not legacy else None
+    if official:
+        try:
+            return official.get(value, refresh=refresh)
+        except lpdb.NotTournament:
+            pass  # Existing team and player profile lookups still use the public source.
+    return lp.source(bot).get(value, statistics=True, refresh=refresh)
+
+
+def save_draft(bot, record, at, stale, chat_id):
+    if record.get('statisticsSource') != 'liquipedia-db' or not record.get('standings'):
+        raise lp.LiquipediaError('Для статистического черновика нужна итоговая таблица LiquipediaDB.')
+    body = render_tournament(record, at, stale, draft=True)
+    key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    did = bot.add_draft(record['name'], body, own=True, source_url=record['pageUrl'], liquipedia_stats=key)
+    bot.tg_send(chat_id, f'Статистика сохранена в черновике #{did}.')
+    bot.show_draft_preview(did, chat_id)
+
+
 def command(bot, argument, chat_id):
     if chat_id != bot.OWNER_CHAT_ID:
         return
-    if not argument.strip():
-        bot.tg_send(chat_id, 'Статистика по странице: /liquistats https://liquipedia.net/valorant/VCT/2026/Game_Changers_Championship\n'
-                    'Места, выплаты, опубликованная история результатов и призовые. '
-                    'Разбор может занять несколько минут; повтор в течение суток использует кеш.')
+    parts = argument.strip().split(maxsplit=1)
+    if not parts:
+        bot.tg_send(chat_id, 'Турнирная статистика Liquipedia\n\n'
+                    '/liquistats <ссылка> — получить данные\n'
+                    '/liquistats draft <ссылка или игра> — сохранить черновик\n'
+                    '/liquistats draft all — подготовить подборку\n'
+                    '/liquistats saved — показать сохранённые турниры\n\n'
+                    + '\n'.join(f'/liquistats {alias} — {label}'
+                                for alias, (label, _) in TOURNAMENTS.items()))
         return
-    try:
-        lp.page_url(argument)
-        bot.tg_send(chat_id, 'Получаю статистические таблицы Liquipedia…')
-        bot.tg_send(chat_id, render(*lp.source(bot).get(argument, statistics=True)))
-    except lp.LiquipediaError as error:
-        bot.tg_send(chat_id, str(error))
+    action = parts[0].lower()
+    if action == 'saved' and len(parts) == 1:
+        saved = lpdb.Source(bot.DATA_DIR, '').saved()
+        lines = [record['name'] + '\n/liquistats ' + record['pageUrl'] for record, _ in saved]
+        bot.tg_send(chat_id, '\n\n'.join(lines) if lines else 'Сохранённых турниров пока нет.')
+        return
+    draft, legacy = action == 'draft', action == 'legacy'
+    value = parts[1] if (draft or legacy) and len(parts) > 1 else argument.strip()
+    if value.lower() == 'all' and not legacy:
+        values = [url for _, url in TOURNAMENTS.values()]
+    elif value.lower() in TOURNAMENTS:
+        values = [TOURNAMENTS[value.lower()][1]]
+    else:
+        values = [value]
+    for url in values:
+        try:
+            lp.page_url(url)
+            record, at, stale = get(bot, url, legacy=legacy)
+            if draft:
+                save_draft(bot, record, at, stale, chat_id)
+            else:
+                bot.tg_send(chat_id, render(record, at, stale))
+        except lp.LiquipediaError as error:
+            bot.tg_send(chat_id, str(error))

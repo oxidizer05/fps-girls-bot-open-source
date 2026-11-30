@@ -17,7 +17,9 @@ The bot stores local state under DATA_DIR. Use a persistent volume for a hosted 
 
 ## Liquipedia
 
-/liqui, /liquistats, and /liquiwatch provide page references, statistics, and private change monitoring. They currently use a MediaWiki API-based Apify integration. Set APIFY_TOKEN to enable that integration. Replies credit Liquipedia and link to the source.
+/liqui, /liquistats, and /liquiwatch provide page references, statistics, and private change monitoring. The bot reads tournament data through LiquipediaDB when LIQUIPEDIA_DB_API_KEY is configured. The MediaWiki API-based Apify integration still supports profile and team lookups. Set APIFY_TOKEN for those lookups. Replies credit Liquipedia and link to the source.
+
+Use /liquistats with a Liquipedia tournament URL or an alias (cs2, valorant, r6, apex). Use /liquistats draft plus the URL or alias to save an editable Telegram draft. /liquistats saved lists tournament snapshots on the persistent data volume.
 
 ## Tests
 

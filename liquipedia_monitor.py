@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import liquipedia_source as lp
+import liquipedia_stats as stats
 
 INTERVAL = 12 * 3600
 PILOT = 7 * 86400
@@ -16,7 +17,8 @@ DEFAULTS = ['https://liquipedia.net/counterstrike/Imperial_Female',
 LABELS = {'name': 'Название', 'currentTeam': 'Команда по странице', 'coaches': 'Тренеры',
           'inGameLeader': 'Капитан', 'teamHistory': 'История команд', 'startDate': 'Дата начала',
           'endDate': 'Дата окончания', 'prizePoolUsd': 'Призовой фонд', 'standings': 'Таблица мест',
-          'results': 'Результаты на странице', 'totalWinningsUsd': 'Суммарные призовые'}
+          'results': 'Результаты на странице', 'totalWinningsUsd': 'Суммарные призовые',
+          'finalSeries': 'Финальная серия', 'apexLobby': 'Финальное лобби Apex'}
 _tick_lock = threading.Lock()
 
 
@@ -40,6 +42,7 @@ def database(path):
 
 def projection(record):
     result = {k: record.get(k) for k in LABELS}
+    result['source'] = record.get('statisticsSource') or 'public-api-rendered-tables'
     for key in ['standings', 'results', 'coaches']:
         if isinstance(result[key], list):
             result[key] = sorted(result[key], key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True))
@@ -91,7 +94,7 @@ class Monitor:
                if config.get('until') else 'ещё не начат')
         lines = ['Liquipedia — мониторинг: ' + ('включён' if enabled else 'выключен'),
                  'Проверка каждые 12 часов; конец пилота: ' + end,
-                 'Бюджет общий со справками и статистикой: $0.25 на пилот.']
+                 'Турниры проверяются через LiquipediaDB. Бюджет источника Apify: $0.25 на пилот.']
         with lp.database(lp.source(self.bot).path) as db:
             used = db.execute('SELECT COALESCE(SUM(micros),0) FROM spend').fetchone()[0]
         lines.append('Учтено/зарезервировано: $%.3f.' % (used / 1e6))
@@ -116,18 +119,22 @@ class Monitor:
                 with database(self.path) as db:
                     db.execute('UPDATE watches SET next_at=? WHERE id=?', (self.clock() + INTERVAL, watch['id']))
                 try:
-                    record, fetched, stale = lp.source(self.bot).get(watch['url'], statistics=True, refresh=bool(watch['baseline']))
+                    record, fetched, stale = stats.get(self.bot, watch['url'], refresh=bool(watch['baseline']))
                     if stale:
                         raise lp.LiquipediaError('Обновление не удалось; прежняя базовая копия сохранена.')
-                    if record.get('standings') and record.get('standingsCoverage') != 'complete':
+                    if (record.get('standings') and record.get('standingsCoverage') != 'complete'
+                            and (record.get('statisticsSource') != 'liquipedia-db' or record.get('expectedTeams'))):
                         raise lp.LiquipediaError('Получена неполная таблица мест; базовая копия сохранена.')
                     current = projection(record)
                     previous = json.loads(watch['baseline']) if watch['baseline'] else None
-                    if previous and any(previous.get(key) and not current.get(key) for key in ('standings', 'results')):
+                    if previous and previous.get('source', 'public-api-rendered-tables') != current['source']:
+                        previous = None
+                    if previous and any(previous.get(key) and not current.get(key)
+                                        for key in ('standings', 'results', 'finalSeries', 'apexLobby')):
                         raise lp.LiquipediaError('Прежняя таблица не получена при обновлении; базовая копия сохранена.')
                     content = None
-                    if previous is not None and current != previous:
-                        differences = [k for k in LABELS if previous.get(k) != current.get(k)]
+                    differences = [k for k in LABELS if previous and previous.get(k) != current.get(k)]
+                    if differences:
                         content = 'Liquipedia: изменена страница\n' + str(record.get('name') or record['pageTitle'])
                         for key in differences:
                             old = json.dumps(previous.get(key), ensure_ascii=False)[:650]
