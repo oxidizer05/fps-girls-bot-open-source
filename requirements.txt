@@ -1,0 +1,7 @@
+openai==3.42.1
+requests>=2.31.0
+imageio-ffmpeg>=0.5.1
+Pillow>=10.0
+requests-oauthlib>=2.0,<3
+markdown-it-py>=3,<5
+yt-dlp[curl-cffi]==2026.10.26

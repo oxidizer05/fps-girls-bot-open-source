@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Календарь публикаций</title>
+  <link rel="stylesheet" href="/publication-calendar.css?v=7">
+  <script src="https://telegram.org/js/telegram-web-app.js?65" defer></script>
+  <script src="/publication-calendar.js?v=8" defer></script>
+</head>
+<body>
+  <main class="calendar">
+    <header class="calendar-header">
+      <div>
+        <h1>Публикации</h1>
+        <p class="timezone">Москва · UTC+3</p>
+      </div>
+      <button id="refresh" class="icon-button" type="button" aria-label="Обновить календарь" title="Обновить календарь">↻</button>
+    </header>
+
+    <p id="message" role="status" class="notice">Загружаю календарь…</p>
+    <section id="calendar-content" hidden aria-label="Расписание публикаций">
+      <div class="toolbar">
+        <div class="controls" role="group" aria-label="Вид календаря">
+          <button type="button" data-view="week" aria-pressed="true">Неделя</button>
+          <button type="button" data-view="list" aria-pressed="false">Список</button>
+        </div>
+        <select id="platform-filter" class="platform-filter" aria-label="Фильтр по площадке">
+          <option value="all">Все площадки</option>
+          <option value="telegram">Telegram</option>
+          <option value="vk">VK</option>
+          <option value="threads">Threads</option>
+          <option value="discord">Discord</option>
+          <option value="facebook">Facebook</option>
+          <option value="x">X</option>
+          <option value="instagram">Instagram</option>
+          <option value="reddit">Reddit</option>
+        </select>
+      </div>
+
+      <section id="week" class="week-panel" aria-label="Выбор дня">
+        <div class="week-nav">
+          <button id="previous" class="icon-button" type="button" aria-label="Предыдущая неделя">‹</button>
+          <h2 id="week-range" aria-live="polite"></h2>
+          <button id="next" class="icon-button" type="button" aria-label="Следующая неделя">›</button>
+        </div>
+        <div id="week-days" class="week-days" role="group" aria-label="Дни недели"></div>
+        <button id="today" class="text-button" type="button">Сегодня</button>
+      </section>
+
+      <div id="events" class="events" aria-live="polite"></div>
+    </section>
+
+    <section id="schedule-detail" class="schedule-detail" hidden aria-labelledby="schedule-title">
+      <button id="schedule-back" class="back-button" type="button">‹ К календарю</button>
+      <header class="detail-header">
+        <h2 id="schedule-title" tabindex="-1"></h2>
+        <p id="schedule-telegram-time" class="detail-meta" hidden></p>
+        <div class="controls schedule-platforms" role="group" aria-label="Выбрать площадку для публикации">
+          <button type="button" data-schedule-platform="vk" aria-pressed="true">VK</button>
+          <button type="button" data-schedule-platform="threads" aria-pressed="false">Threads</button>
+          <button type="button" data-schedule-platform="discord" aria-pressed="false">Discord</button>
+          <button type="button" data-schedule-platform="facebook" aria-pressed="false">Facebook</button>
+          <button type="button" data-schedule-platform="x" aria-pressed="false">X</button>
+          <button type="button" data-schedule-platform="instagram" aria-pressed="false">Instagram</button>
+          <button type="button" data-schedule-platform="reddit" aria-pressed="false">Reddit</button>
+        </div>
+        <p id="schedule-job" class="detail-meta" hidden></p>
+      </header>
+
+      <p id="schedule-message" class="notice" role="status" hidden></p>
+      <p id="schedule-connection" class="notice" role="status" hidden></p>
+      <div id="schedule-threads-links" class="handoff-actions" hidden>
+        <a id="schedule-threads-main-link" class="outline-button" target="_blank" rel="noopener noreferrer" hidden>Открыть видео в Threads</a>
+        <a id="schedule-threads-poll-link" class="outline-button" target="_blank" rel="noopener noreferrer" hidden>Открыть опрос в Threads</a>
+      </div>
+      <div id="schedule-facebook-links" class="handoff-actions" hidden>
+        <a id="schedule-facebook-previous-link" class="outline-button" target="_blank" rel="noopener noreferrer">Открыть текстовый пост</a>
+      </div>
+      <button id="schedule-retry" class="outline-button" type="button" hidden>Проверить снова</button>
+      <button id="schedule-prepare" class="primary-button" type="button" hidden>Подготовить для VK</button>
+      <button id="schedule-prepare-discussion" class="primary-button" type="button" hidden>Переделать в дискуссию</button>
+      <button id="schedule-prepare-clip-review" class="primary-button" type="button" hidden>Дополнить по видео</button>
+      <button id="schedule-prepare-repost" class="primary-button" type="button" hidden>Перезалить с видео</button>
+      <button id="schedule-show-date" class="primary-button" type="button" hidden>Показать в календаре</button>
+      <button id="schedule-retry-poll" class="primary-button" type="button" hidden>Дослать опрос</button>
+      <button id="schedule-cancel" class="outline-button" type="button" hidden>Снять с расписания</button>
+      <section id="schedule-clip-review" class="detail-section clip-review" aria-labelledby="schedule-clip-title" hidden>
+        <h3 id="schedule-clip-title">Факты из клипа</h3>
+        <p class="detail-meta">Отметь только детали, которые можешь подтвердить.</p>
+        <video id="schedule-clip-video" controls playsinline preload="metadata" aria-label="Видео для проверки фактов" hidden></video>
+        <ul id="schedule-clip-facts" class="clip-facts"></ul>
+        <button id="schedule-confirm-clip-facts" class="primary-button" type="button" disabled>Собрать пост из отмеченных фактов</button>
+      </section>
+      <section id="schedule-preview-section" class="detail-section" aria-labelledby="schedule-preview-title" hidden>
+        <h3 id="schedule-preview-title">Текст для VK</h3>
+        <p id="schedule-preview" class="preview-text"></p>
+        <div id="schedule-discussion-media" hidden></div>
+        <section id="schedule-poll" class="discussion-preview" aria-labelledby="schedule-poll-title" hidden>
+          <h4 id="schedule-poll-title">Варианты опроса</h4>
+          <p id="schedule-poll-question" class="preview-text" hidden></p>
+          <ul id="schedule-poll-options" class="discussion-options"></ul>
+        </section>
+        <p id="schedule-preview-notes" class="preview-text detail-meta" hidden></p>
+        <p id="schedule-source-note" class="detail-meta" hidden>Ссылка на пост добавится после его выхода в Telegram.</p>
+        <aside id="schedule-editorial-note" class="discussion-preview detail-meta" aria-labelledby="schedule-editorial-title" hidden>
+          <h4 id="schedule-editorial-title">Почему бот предлагал пропустить</h4>
+          <p id="schedule-editorial-reason" class="preview-text"></p>
+        </aside>
+        <div id="schedule-handoff" class="handoff-actions" hidden>
+          <button id="schedule-copy" class="outline-button" type="button">Скопировать текст</button>
+          <a id="schedule-target" class="outline-button" target="_blank" rel="noopener noreferrer" hidden></a>
+          <p id="schedule-copy-status" class="detail-meta" role="status" hidden></p>
+        </div>
+      </section>
+      <fieldset id="schedule-attachments" class="detail-section" hidden>
+        <legend id="schedule-attachments-title">Что прикрепить</legend>
+        <div id="schedule-choices" class="mode-list"></div>
+        <div id="schedule-media-preview">
+          <div id="schedule-media" class="media-list"></div>
+          <p id="schedule-media-status" class="detail-meta" role="status" hidden></p>
+          <button id="schedule-media-retry" class="outline-button" type="button" hidden>Загрузить медиа ещё раз</button>
+          <button id="vk-compress" class="outline-button" type="button" hidden>Выбрать исходник и сжать для VK</button>
+          <input id="vk-original" type="file" accept=".mp4,.mov,.m4v" hidden>
+        </div>
+      </fieldset>
+      <button id="schedule-mark" class="primary-button" type="button" hidden>Отметить опубликованным</button>
+      <div id="schedule-action-prompt" class="detail-section action-prompt" hidden>
+        <p id="schedule-action-question"></p>
+        <div>
+          <button id="schedule-action-back" class="outline-button" type="button">Назад</button>
+          <button id="schedule-action-submit" class="outline-button" type="button"></button>
+        </div>
+      </div>
+
+      <form id="schedule-form" class="schedule-form" hidden>
+        <p id="schedule-repost-note" class="detail-meta" hidden>Будет создана отдельная публикация с видео.</p>
+        <fieldset class="detail-section timing-section">
+          <legend id="schedule-timing-title">Когда опубликовать в VK</legend>
+          <div class="date-fields">
+            <label>Дата <input id="schedule-date" type="date" required></label>
+            <label>Время по Москве <input id="schedule-time" type="time" required></label>
+          </div>
+          <p id="schedule-confirm-when" class="detail-meta" aria-live="polite" hidden></p>
+        </fieldset>
+        <p id="schedule-budget" class="detail-section detail-meta budget-note" hidden></p>
+        <button id="schedule-confirm" class="primary-button" type="submit" disabled>Подтвердить расписание VK</button>
+      </form>
+    </section>
+    <noscript><p class="notice">Для календаря нужен JavaScript.</p></noscript>
+  </main>
+</body>
+</html>

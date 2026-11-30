@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FPS Girls · Reddit #$number</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#eee;font:17px/1.6 system-ui,sans-serif}
+main{max-width:900px;margin:40px auto;padding:0 24px 60px}h1{font-size:30px;line-height:1.25}h2{font-size:21px}
+.brand{color:#ce61df;font-weight:700;letter-spacing:2px}section{padding:22px;margin:22px 0;background:#1a1c21;border:1px solid #393c45;border-radius:16px}
+button,.button{display:inline-block;background:#ce61df;color:#151018;padding:12px 18px;border:0;border-radius:9px;font:600 16px system-ui;cursor:pointer;text-decoration:none;margin:8px 8px 8px 0}
+textarea{width:100%;padding:12px;background:#101114;color:#eee;border:1px solid #555;border-radius:8px;font:16px/1.5 system-ui}
+img{display:block;max-width:100%;border-radius:8px}a{color:#e39fed}#status{min-height:2em;color:#e39fed}
+.hint{color:#bfc3cd}#preview{background:white;color:#16181c;padding:20px;border-radius:8px;overflow-wrap:anywhere}#preview a{color:#145cb0}
+#preview table{border-collapse:collapse}#preview td,#preview th{border:1px solid #aaa;padding:6px}#preview blockquote{border-left:3px solid #bbb;padding-left:14px}
+</style>
+<main><div class="brand">FPS GIRLS / REDDIT</div><h1>Пост #$number готов к переносу</h1>
+<p>Войди в Reddit под <b>u/FPSGirls</b>. Скачай картинку, скопируй заголовок и текст, затем открой редактор.</p>
+<p class="hint">Этот файл содержит подготовленную версию новости. Перед Post проверь актуальность дат, источник, оформление и выбранный аккаунт.</p>
+<p id="status" role="status" aria-live="polite"></p>
+<section><h2>1. Заголовок</h2><textarea id="title" readonly rows="3">$title</textarea>
+<button data-copy="title">Скопировать заголовок</button></section>
+<section><h2>2. Текст</h2><p>Нажми кнопку и вставь в обычный редактор Reddit (Rich Text). Жирный текст, списки и ссылка на источник уже оформлены.</p>
+<button id="copy-rich">Скопировать с оформлением</button><div id="preview">$preview</div>
+<details><summary>Запасной вариант: Markdown</summary><p>В Reddit выбери «… → Switch to Markdown», затем вставь этот текст.</p>
+<textarea id="markdown" readonly rows="12">$markdown</textarea><button data-copy="markdown">Скопировать Markdown</button></details></section>
+<section><h2>3. Картинка</h2>$picture</section>
+<section><h2>4. Публикация</h2><a class="button" href="$submit" target="_blank" rel="noopener noreferrer">Открыть редактор r/FPSGirls</a>
+<p>Вставь заголовок и текст, прикрепи скачанную картинку, выбери подходящий flair и проверь предпросмотр. Нажми Post в Reddit, когда всё готово.</p></section>
+<noscript>Кнопки копирования требуют JavaScript. Можно выделить текст вручную и скопировать его.</noscript></main>
+<script>
+const status = document.getElementById('status');
+function notice(text) { status.textContent = text; }
+function selectPreview() {
+  const range = document.createRange(); range.selectNodeContents(document.getElementById('preview'));
+  const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+}
+function legacyCopy(node, rich) {
+  const selection = window.getSelection();
+  if (rich) { node.setAttribute('contenteditable', 'true'); node.focus(); selectPreview(); }
+  else { node.focus(); node.select(); }
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) {}
+  if (rich) node.removeAttribute('contenteditable');
+  if (ok) selection.removeAllRanges();
+  return ok;
+}
+document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
+  const node = document.getElementById(button.dataset.copy);
+  let ok = false;
+  try { await navigator.clipboard.writeText(node.value); ok = true; } catch (_) { ok = legacyCopy(node, false); }
+  notice(ok ? 'Скопировано. Можно вставить в Reddit.' : 'Текст выделен. Нажми Cmd+C на Mac или Ctrl+C на Windows.');
+}));
+document.getElementById('copy-rich').addEventListener('click', async () => {
+  const node = document.getElementById('preview');
+  let ok = false;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([node.innerHTML], {type:'text/html'}),
+      'text/plain': new Blob([node.innerText], {type:'text/plain'})
+    })]); ok = true;
+  } catch (_) { ok = legacyCopy(node, true); }
+  if (!ok) selectPreview();
+  notice(ok ? 'Текст с оформлением скопирован. Вставь в Rich Text и проверь предпросмотр.' : 'Оформленный текст выделен. Нажми Cmd+C или Ctrl+C, затем вставь в Rich Text.');
+});
+</script></html>
